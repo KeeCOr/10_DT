@@ -134,7 +134,7 @@ test('checkMatchEnd: none returns null', () => {
   assert.equal(checkMatchEnd(s), null);
 });
 
-test('rollTurnOrder: applies roar debuff when current round matches roarDebuffActiveForRound', () => {
+test('rollTurnOrder: roar never removes a response turn; its damage effect is forecast separately', () => {
   const s0 = startMatch(createInitialState({ seed: 11, players: [
     { id: 'P0', name: 'P0', isAI: false },
     { id: 'P1', name: 'P1', isAI: true },
@@ -144,9 +144,10 @@ test('rollTurnOrder: applies roar debuff when current round matches roarDebuffAc
     dragon: { ...s0.dragon, roarDebuffActiveForRound: null } });
   const debuffed = rollTurnOrder({ ...s0, round: 5,
     dragon: { ...s0.dragon, roarDebuffActiveForRound: 5 } });
-  // With debuff, the dragon's roll is unchanged, but each player's slot shifts down relative to no-debuff.
-  // We assert determinism and a shape check: turnOrder length equals alive + dragon.
+  // Roar now increases announced damage, not initiative, so every hero still responds.
   assert.equal(debuffed.turnOrder.length, 3);
+  assert.deepEqual(debuffed.turnOrder, normal.turnOrder);
+  assert.equal(debuffed.turnOrder.at(-1), 'dragon');
   // And that when debuff is inactive on the current round, no change to the roll distribution seed:
   // (we can at minimum verify the debuff is NOT applied when it's for a future round)
   const futureDebuff = rollTurnOrder({ ...s0, round: 5,

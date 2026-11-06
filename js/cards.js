@@ -21,15 +21,20 @@ export function buildPlayerDeck() {
   return deck;
 }
 
-export function drawFromDeck(deck, discard, rng) {
+export function drawFromDeck(deck, discard, rng, playerId) {
   if (deck.length === 0 && discard.length === 0) {
     return { drawn: null, deck, discard };
   }
   if (deck.length === 0) {
-    const reshuffled = rng.shuffle(discard);
-    const [drawn, ...rest] = reshuffled;
-    return { drawn, deck: rest, discard: [] };
+    deck = rng.shuffle(discard);
+    discard = [];
   }
-  const [drawn, ...rest] = deck;
-  return { drawn, deck: rest, discard };
+  let index = deck.findIndex((card) => !card.ownerId || card.ownerId === playerId);
+  if (index < 0 && discard.length > 0) {
+    deck = [...deck, ...rng.shuffle(discard)];
+    discard = [];
+    index = deck.findIndex((card) => !card.ownerId || card.ownerId === playerId);
+  }
+  if (index < 0) return { drawn: null, deck, discard };
+  return { drawn: deck[index], deck: [...deck.slice(0, index), ...deck.slice(index + 1)], discard };
 }

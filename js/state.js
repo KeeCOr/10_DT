@@ -86,8 +86,14 @@ export function startMatch(state) {
   let commonDeck = rng.shuffle(buildPlayerDeck());
   let commonDiscard = [];
   for (const p of players) {
-    for (let i = 0; i < 3; i++) {
-      const { drawn, deck, discard } = drawFromDeck(commonDeck, commonDiscard, rng);
+    if (!p.personalCard) continue;
+    const index = commonDeck.findIndex((c) => c.type === p.personalCard.type);
+    if (index >= 0) commonDeck.splice(index, 1);
+  }
+  for (const p of players) {
+    if (p.personalCard) p.hand.push({ ...p.personalCard });
+    while (p.hand.length < 3) {
+      const { drawn, deck, discard } = drawFromDeck(commonDeck, commonDiscard, rng, p.id);
       p.hand.push(drawn);
       commonDeck = deck;
       commonDiscard = discard;

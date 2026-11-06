@@ -41,7 +41,6 @@ function applyDamageToDragon(dragon, amount) {
  */
 const DROP_THRESHOLDS = [10, 8, 6, 4, 2];
 const DROP_TREASURES = ['sword', 'potion', 'cloak', 'shield', 'rune', 'tome'];
-let _dropId = 0;
 
 function rollDropsForHpChange(prevHp, newHp, state) {
   const drops = [];
@@ -51,7 +50,7 @@ function rollDropsForHpChange(prevHp, newHp, state) {
       const r = rng.nextInt(0, 2);
       const c = rng.nextInt(0, 4);
       const treasure = rng.pick(DROP_TREASURES);
-      const card = { id: `drop-${_dropId++}-${treasure}`, type: 'treasure', treasure };
+      const card = { id: `drop-${state.matchIndex}-${t}-${treasure}`, type: 'treasure', treasure };
       drops.push({ r, c, card, hpThreshold: t });
     }
   }
@@ -158,6 +157,9 @@ function applyMoveCard(state, player, card, target) {
   if (occupant && occupant !== player.id) {
     const ally = newPlayers.find((p) => p.id === occupant);
     ally.position = { ...from };
+    if (card.upgrade === 'rescue') {
+      ally.statusEffects = { ...ally.statusEffects, hiddenThisRound: true, hideReduction: 1 };
+    }
     newBoard[from.r][from.c] = ally.id;
   } else {
     newBoard[from.r][from.c] = null;
@@ -184,7 +186,7 @@ function applyMoveCard(state, player, card, target) {
 
 function applyAttackCard(state, player, card, target) {
   const range = card.range + attackRangeBonus(player.race);
-  const damage = 1 + attackDamageBonus(player.race);
+  const damage = 1 + attackDamageBonus(player.race) + (player.statusEffects?.counterReady ? 1 : 0);
   // Dragon is off-grid: attackers must stand in the attack zone (row 0)
   // to reach it. Range does not matter against the dragon itself.
   if (target.type === 'dragon') {
@@ -205,6 +207,7 @@ function applyAttackCard(state, player, card, target) {
   let newBoard = state.board;
 
   const attacker = newPlayers.find((p) => p.id === player.id);
+  attacker.statusEffects = { ...attacker.statusEffects, counterReady: false };
   attacker.missionProgress = {
     ...attacker.missionProgress,
     attackCount: (attacker.missionProgress.attackCount ?? 0) + 1,
@@ -261,11 +264,20 @@ function applyAttackCard(state, player, card, target) {
   return applyDropsToState(withPhase, newDrops);
 }
 
-function applyHideCard(state, player, card) {
+function applyHideCard(state, player, card, target) {
   const { card: consumed, hand } = removeCardFromHand(player, card.id);
-  const newPlayers = state.players.map((p) => p.id === player.id
-    ? { ...p, hand, statusEffects: { ...p.statusEffects, hiddenThisRound: true } }
-    : p);
+  const ally = card.upgrade === 'share' && target?.type === 'player'
+    ? findPlayer(state, target.id) : null;
+  if (card.upgrade === 'share' && target?.type === 'player'
+    && (!ally || ally.isEliminated || ally.id === player.id || manhattan(player.position, ally.position) !== 1)) {
+    throw new Error('shared hide target must be an adjacent ally');
+  }
+  const newPlayers = state.players.map((p) => {
+    if (p.id !== player.id && p.id !== ally?.id) return p;
+    return { ...p, ...(p.id === player.id ? { hand } : {}),
+      statusEffects: { ...p.statusEffects, hiddenThisRound: true,
+        hideReduction: card.upgrade === 'guard' ? 2 : 1 } };
+  });
   return {
     ...state, players: newPlayers,
     commonDiscard: [...state.commonDiscard, consumed],
@@ -322,7 +334,9 @@ function applyScoutCard(state, player, card) {
   let newDragon = state.dragon;
   if (state.dragon.deck.length > 0) {
     const [next, ...rest] = state.dragon.deck;
-    newDragon = { ...state.dragon, deck: rest, revealed: [...state.dragon.revealed, next] };
+    const rng = createRng(state.seed + state.round * 131 + state.currentTurnIndex);
+    newDragon = { ...state.dragon, deck: rest,
+      revealed: [...state.dragon.revealed, resolveRandomizedReveal(next, rng)] };
   }
   return withActionEvent({
     ...state, players: newPlayers, dragon: newDragon,
@@ -390,7 +404,7 @@ function applyDrawTwo(state, player) {
   }
 
   for (let i = drawn.length; i < 2; i++) {
-    const step = drawFromDeck(deck, discard, rng);
+    const step = drawFromDeck(deck, discard, rng, player.id);
     if (step.drawn) drawn.push(step.drawn);
     deck = step.deck; discard = step.discard;
   }
@@ -430,7 +444,7 @@ function applyDiscardAndRedraw(state, player) {
     deck = pulled.deck; discard = pulled.discard;
   }
   for (let i = drawn.length; i < count; i++) {
-    const step = drawFromDeck(deck, discard, rng);
+    const step = drawFromDeck(deck, discard, rng, player.id);
     if (step.drawn) drawn.push(step.drawn);
     deck = step.deck; discard = step.discard;
   }
@@ -604,7 +618,7 @@ function applyTreasureTome(state, player, card) {
   let deck = state.commonDeck, discard = state.commonDiscard;
   const drawn = [];
   for (let i = 0; i < 2; i++) {
-    const step = drawFromDeck(deck, discard, rng);
+    const step = drawFromDeck(deck, discard, rng, player.id);
     if (step.drawn) drawn.push(step.drawn);
     deck = step.deck; discard = step.discard;
   }
@@ -644,7 +658,7 @@ function applyTreasureRune(state, player, card) {
   });
 }
 
-export function executePlayerAction(state, action) {
+function applyPlayerAction(state, action) {
   const player = findPlayer(state, action.playerId);
   if (!player) throw new Error(`no player ${action.playerId}`);
   if (action.type === 'drawTwo') return advanceTurn(applyDrawTwo(state, player));
@@ -657,7 +671,7 @@ export function executePlayerAction(state, action) {
     switch (card.type) {
       case 'move':   next = applyMoveCard(state, player, card, action.target); break;
       case 'attack': next = applyAttackCard(state, player, card, action.target); break;
-      case 'hide':   next = applyHideCard(state, player, card); break;
+      case 'hide':   next = applyHideCard(state, player, card, action.target); break;
       case 'heal':   next = applyHealCard(state, player, card, action.target); break;
       case 'scout':  next = applyScoutCard(state, player, card); break;
       case 'taunt':    next = applyTauntCard(state, player, card); break;
@@ -669,23 +683,78 @@ export function executePlayerAction(state, action) {
   throw new Error(`unsupported action ${action.type}`);
 }
 
+export function executePlayerAction(state, action) {
+  const player = findPlayer(state, action.playerId);
+  if (!player || player.isEliminated || state.turnOrder?.[state.currentTurnIndex] !== player.id) {
+    throw new Error('Action rejected: not this player\'s turn');
+  }
+  const before = getDragonActivationPreview(state);
+  let next = applyPlayerAction(state, action);
+  const after = getDragonActivationPreview(next);
+  const card = player.hand.find((c) => c.id === action.cardId);
+  const selfBefore = before.affectedPlayers.find((p) => p.id === player.id)?.expectedDamage ?? 0;
+  const selfAfter = after.affectedPlayers.find((p) => p.id === player.id)?.expectedDamage ?? 0;
+  if (card?.type === 'move' && selfBefore > 0 && selfAfter === 0) {
+    next = { ...next, players: next.players.map((p) => p.id === player.id
+      ? { ...p, statusEffects: { ...p.statusEffects, counterReady: true } } : p) };
+  }
+  return { ...next, dragon: { ...next.dragon,
+    responseBaseline: state.dragon.responseBaseline ?? before,
+    responses: [...(state.dragon.responses ?? []), {
+      actorId: player.id, actorName: player.name ?? player.id, isAI: !!player.isAI,
+      kind: card?.type ?? action.type,
+      beforeDamage: before.totalExpectedDamage, afterDamage: after.totalExpectedDamage,
+      avoidedDamage: before.totalExpectedDamage - after.totalExpectedDamage,
+    }],
+  } };
+}
+
+export function previewPlayerAction(state, action) {
+  const before = getDragonActivationPreview(state);
+  const next = executePlayerAction(structuredClone(state), action);
+  const actor = findPlayer(next, action.playerId);
+  return { before, after: getDragonActivationPreview(next),
+    dragonDamage: state.dragon.hp - next.dragon.hp,
+    counterReady: !!actor.statusEffects?.counterReady,
+    players: next.players.map((p) => ({ id: p.id, hp: p.hp, position: p.position })),
+    handCount: actor.hand.length,
+  };
+}
+
+export function chooseCardUpgrade(state, playerId, type, upgrade) {
+  if (state.dragon.hp !== 0 || state.dragonKills < 1) throw new Error('Defeat a dragon before choosing an upgrade');
+  const player = findPlayer(state, playerId);
+  if (!player || player.isAI) throw new Error('Invalid upgrade player');
+  if (player.upgradeChosenAt === state.matchIndex) throw new Error('Upgrade already chosen for this kill');
+  if (!(type === 'move' && ['stride', 'rescue'].includes(upgrade))
+    && !(type === 'hide' && ['guard', 'share'].includes(upgrade))) throw new Error('Invalid card upgrade');
+  return { ...state, players: state.players.map((p) => p.id === playerId
+    ? { ...p, upgradeChosenAt: state.matchIndex,
+      personalCard: { id: `personal-${playerId}`, ownerId: playerId, type, upgrade,
+        ...(type === 'move' ? { range: upgrade === 'stride' ? 3 : 2 } : {}) } } : p) };
+}
+
 export function rollTurnOrder(state) {
   const rng = roundRng(state);
-  const roarActive = state.dragon?.roarDebuffActiveForRound === state.round;
   const candidates = [
-    { id: 'dragon', roll: rng.roll(6) },
     ...state.players
       .filter((p) => !p.isEliminated)
-      .map((p) => ({ id: p.id, roll: rng.roll(6) - (roarActive ? 1 : 0) })),
+      .map((p) => ({ id: p.id, roll: rng.roll(6) })),
   ];
-  // Break ties by redrawing until unique ordering.
-  candidates.sort((a, b) => b.roll - a.roll || rng.roll(1000) - rng.roll(1000));
-  return {
-    ...state,
-    turnOrder: candidates.map((x) => x.id),
+  // Stable tie-break keeps both live play and hypothetical projections reproducible.
+  candidates.sort((a, b) => b.roll - a.roll || a.id.localeCompare(b.id));
+  // The complete volley is visible before any player spends their one action.
+  const announced = refillRevealed(state);
+  const next = {
+    ...announced,
+    dragon: { ...announced.dragon,
+      activationCount: announced.dragon.phase + (announced.dragon.type === 'storm' ? 1 : 0),
+      responses: [], responseBaseline: null },
+    turnOrder: [...candidates.map((x) => x.id), 'dragon'],
     currentTurnIndex: 0,
     phase: 'acting',
   };
+  return { ...next, dragon: { ...next.dragon, responseBaseline: getDragonActivationPreview(next) } };
 }
 
 export function maybeTransitionPhase(state) {
@@ -707,6 +776,7 @@ export function clearRoundStatus(state) {
     ...p, statusEffects: {
       ...p.statusEffects,
       hiddenThisRound: false,
+      hideReduction: 1,
       tauntThisRound: false,
       poisoned: false,
     } })) };
@@ -777,7 +847,7 @@ function damagePlayerFromMark(state, playerId, amount) {
 }
 
 export function refillRevealed(state) {
-  const target = state.dragon.phase;
+  const target = state.dragon.phase + (state.dragon.type === 'storm' ? 1 : 0);
   const newDragon = { ...state.dragon, revealed: [...state.dragon.revealed], deck: [...state.dragon.deck], discard: [...state.dragon.discard] };
   const rng = createRng(state.seed + state.round * 101 + state.matchIndex * 7 + newDragon.revealed.length);
   while (newDragon.revealed.length < target && (newDragon.deck.length > 0 || newDragon.discard.length > 0)) {
@@ -817,7 +887,7 @@ export function applyTurnStartPassives(state, playerId) {
   if (chance <= 0) return state;
   const rng = createRng(state.seed + state.round * 1031 + state.currentTurnIndex * 11);
   if (rng.next() >= chance) return state;
-  const step = drawFromDeck(state.commonDeck, state.commonDiscard, rng);
+  const step = drawFromDeck(state.commonDeck, state.commonDiscard, rng, playerId);
   if (!step.drawn) return state;
   const newPlayers = state.players.map((p) => p.id === playerId
     ? { ...p, hand: [...p.hand, step.drawn] } : p);
@@ -856,10 +926,12 @@ function buildDragonActivationSummary(before, after, resolvedCards, forecast = n
     forecastDamage: forecast?.totalExpectedDamage ?? null,
     forecastRisk: forecast?.affectedPlayers?.length ?? null,
     damageDelta: forecast ? affectedPlayers.reduce((sum, p) => sum + p.damageTaken, 0) - forecast.totalExpectedDamage : null,
+    baselineDamage: before.dragon.responseBaseline?.totalExpectedDamage ?? forecast?.totalExpectedDamage ?? 0,
+    responses: before.dragon.responses ?? [],
   };
 }
 export function executeDragonTurn(state, aiDecisionFn) {
-  const actions = state.dragon.phase + (state.dragon.type === 'storm' ? 1 : 0);
+  const actions = state.dragon.activationCount ?? (state.dragon.phase + (state.dragon.type === 'storm' ? 1 : 0));
   const before = state;
   const forecast = getDragonActivationPreview(state);
   let s = state;
@@ -880,6 +952,7 @@ export function executeDragonTurn(state, aiDecisionFn) {
     ...s,
     dragon: {
       ...s.dragon,
+      lastActivationRound: state.round,
       lastResolvedCount: resolvedCount,
       lastActivationSummary: buildDragonActivationSummary(before, s, resolvedCards, forecast),
     },

@@ -2323,3 +2323,67 @@ button:disabled {
   background: rgba(28, 72, 36, 0.42);
   color: #cfe8ba;
 }
+
+.activation-timing { color: #bde8ff; font-size: 0.78em; }
+#dragon-panel { min-height: 0; overflow-y: auto; }
+.future-threat { opacity: 0.55; border-style: dashed; }
+.choice-preview { display: grid; gap: 0.2rem; margin-top: 0.3rem; color: #cfe8ba; }
+.choice-preview.invalid { color: #ffb1ae; overflow-wrap: anywhere; }
+.ready-badge { color: #bde8ff; font-size: 0.8em; }
+.ally-intents { font-size: 0.78em; color: #bde8ff; }
+.ally-intents summary { cursor: pointer; }
+.cell.preview-target { outline: 2px solid #bde8ff; outline-offset: -4px; }
+.card:focus-visible, .cell:focus-visible, button:focus-visible { outline: 2px solid #bde8ff; outline-offset: 2px; }
+.card-confirm-row { display: flex; gap: 0.3rem; }
+.card-confirm-row button { min-height: 1.5rem; }
+#btn-cancel-card { width: 1.8rem; padding: 0; font-size: 1.2rem; }
+.upgrade-overlay { position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center; background: rgba(0,0,0,0.94); padding: 1rem; }
+.upgrade-content { width: min(42rem, 100%); max-height: 95dvh; overflow: auto; }
+.upgrade-content h2 { font-size: 1.35rem; margin: 0 0 1rem; }
+.upgrade-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
+.upgrade-option { display: flex; flex-direction: column; gap: 0.45rem; text-align: left; padding: 0.9rem; min-height: 8rem; border: 1px solid #729b9c; border-radius: 4px; background: #152125; color: #e6e3d8; cursor: pointer; font: inherit; overflow-wrap: anywhere; }
+.upgrade-option:hover { background: #253b3b; border-color: #bde8ff; }
+.upgrade-option strong { color: #bde8ff; }
+.upgrade-type { color: #cfe8ba; font-size: 0.75rem; }
+#upgrade-skip { margin-top: 1rem; padding: 0.6rem 1rem; cursor: pointer; }
+@media (max-width: 480px) { .upgrade-options { grid-template-columns: minmax(0, 1fr); } .upgrade-option { min-height: 5.5rem; } }
+
+@media (max-width: 760px) {
+  html, body { height: auto; min-height: 100%; overflow-y: auto; }
+  #app {
+    position: relative; top: auto; left: auto; transform: none;
+    width: 100%; height: auto; min-height: 100dvh;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 6rem 13rem auto 12rem;
+    grid-template-areas: "hud" "dragon" "board" "right" "player";
+    padding: 0.35rem; gap: 0.35rem; font-size: 0.86rem;
+    overflow: visible;
+  }
+  #hud { grid-template-columns: auto minmax(0, 1fr); gap: 0.3rem; padding: 0.4rem; }
+  #hud .hud-title { font-size: 0.9rem; }
+  #hud .hud-meta { font-size: 0.7rem; overflow-wrap: anywhere; }
+  #hud .turn-order { grid-column: 1 / -1; justify-self: stretch; overflow-x: auto; }
+  .turn-slot { flex: 0 0 auto; white-space: nowrap; }
+  #dragon-strip { grid-template-columns: 3.4rem minmax(0, 1fr); padding: 0.35rem; gap: 0.35rem; }
+  .dragon-medallion { width: 2.8rem; height: 2.8rem; }
+  #board-wrap { padding: 0.3rem; align-items: center; }
+  #board { height: 100%; width: min(100%, 22rem); max-width: 100%; padding: 0.35rem; align-self: center; }
+  #right-column {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    grid-template-rows: auto auto; grid-template-areas: "turn dragon" "mission dragon";
+    overflow: visible;
+  }
+  #dragon-panel { max-height: 26rem; }
+  #log-panel, #ally-info { display: none; }
+  #mission-panel { max-height: none; overflow: visible; }
+  #player-panel { grid-template-columns: 5.4rem minmax(0, 1fr); grid-template-rows: 7.2rem minmax(0, 1fr); }
+  .player-portrait-row { grid-template-columns: minmax(0, 1fr); }
+  .player-identity .portrait-medallion { display: none; }
+  .turn-choice-panel { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto; align-items: center; }
+  .choice-panel-title { display: none; }
+  .action-buttons { grid-column: 2; grid-row: 1; }
+  .action-buttons button { padding: 0.4rem 0.2rem; font-size: 0.7rem; }
+  .action-buttons button::after { display: none; }
+  .card-confirm-row button { min-height: 2.2rem; }
+  .card { min-width: 4.5rem; }
+}

@@ -18,7 +18,7 @@ function damagePlayer(state, playerId, amount) {
   // Hide card: negates 1 damage this round, one-shot.
   if (dmg > 0 && p.statusEffects.hiddenThisRound) {
     p.statusEffects.hiddenThisRound = false;
-    dmg = Math.max(0, dmg - 1);
+    dmg = Math.max(0, dmg - (p.statusEffects.hideReduction ?? 1));
     p.missionProgress = { ...p.missionProgress,
       hideInPlaceCount: (p.missionProgress.hideInPlaceCount ?? 0) + 1 };
   }
@@ -67,7 +67,8 @@ function cellsInRow(r) { return [0,1,2,3,4].map((c) => ({ r, c })); }
 function cellsInCol(c) { return [0,1,2].map((r) => ({ r, c })); }
 
 function cardDamage(card, state = null) {
-  const bonus = state?.dragon?.type === 'fire' ? 1 : 0;
+  const bonus = (state?.dragon?.type === 'fire' ? 1 : 0)
+    + (state && state.dragon?.roarDebuffActiveForRound === state.round ? 1 : 0);
   switch (card.type) {
     case 'row-odd':  return 1 + bonus;
     case 'row-even': return 2 + bonus;
@@ -147,14 +148,14 @@ function burnDropsInCells(state, cells) {
   };
 }
 
-export function getDragonCardPreview(card) {
+export function getDragonCardPreview(card, state = null) {
   // Returns { cells: [{r,c}...], damage, label } for display.
   if (!card) return null;
   if (card.type === 'rest') return { cells: [], damage: 0, label: 'Rest' };
-  if (card.type === 'roar') return { cells: [], damage: 0, label: 'Roar (player rolls -1)' };
+  if (card.type === 'roar') return { cells: [], damage: 0, label: 'Roar (next round damage +1)' };
   return {
     cells: affectedCells(card),
-    damage: cardDamage(card),
+    damage: cardDamage(card, state),
     label: DRAGON_LABEL[card.type] ?? card.type,
   };
 }
@@ -171,14 +172,21 @@ function estimateDamageForPlayer(player, rawDamage) {
   }
   if (damage > 0 && statusEffects.hiddenThisRound) {
     statusEffects.hiddenThisRound = false;
-    damage = Math.max(0, damage - 1);
+    damage = Math.max(0, damage - (statusEffects.hideReduction ?? 1));
     mitigation = 'hide';
   }
   return { damage, mitigation, statusEffects };
 }
 
+export function getActivatingCards(state) {
+  const dragon = state?.dragon;
+  if (dragon?.hp === 0 || (dragon?.lastActivationRound != null && dragon.lastActivationRound === state.round)) return [];
+  return (dragon?.revealed ?? []).slice(0,
+    dragon?.activationCount ?? ((dragon?.phase ?? 1) + (dragon?.type === 'storm' ? 1 : 0)));
+}
+
 export function getDragonActivationPreview(state) {
-  const revealed = state?.dragon?.revealed ?? [];
+  const revealed = getActivatingCards(state);
   const playerState = new Map((state?.players ?? []).map((p) => [p.id, {
     id: p.id,
     name: p.name ?? p.id,
@@ -198,8 +206,9 @@ export function getDragonActivationPreview(state) {
       const occupant = state.board?.[cell.r]?.[cell.c];
       if (!occupant || occupant === 'dragon') continue;
       const player = playerState.get(occupant);
-      if (!player || player.isEliminated) continue;
+      if (!player || player.isEliminated || player.hp <= 0) continue;
       const estimate = estimateDamageForPlayer(player, damage);
+      estimate.damage = Math.min(player.hp, estimate.damage);
       player.statusEffects = estimate.statusEffects;
       player.hp = Math.max(0, player.hp - estimate.damage);
       const prev = affected.get(player.id) ?? {

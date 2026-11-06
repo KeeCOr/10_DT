@@ -1,5 +1,7 @@
 import { renderLog } from './log.js';
-import { getDragonCardPreview, getDragonActivationPreview, DRAGON_LABEL } from './dragon.js';
+import { getDragonCardPreview, getDragonActivationPreview, getActivatingCards, DRAGON_LABEL } from './dragon.js';
+import { previewPlayerAction } from './engine.js';
+import { getAllyIntents } from './planning.js';
 
 const CARD_DEFS = {
   move:   { name: 'Move',   meta: (c) => `Range ${c.range}`, glyph: 'M' },
@@ -35,12 +37,15 @@ const DRAGON_CARD_INFO = {
   'frenzy':     { name: 'Frenzy',        desc: () => 'Every cell: 1 damage' },
   'corners':    { name: 'Corners',       desc: () => 'Four corners: 2 damage' },
   'rest':       { name: 'Rest',          desc: () => 'No action' },
-  'roar':       { name: 'Roar',          desc: () => 'Next round player rolls -1' },
+  'roar':       { name: 'Roar',          desc: () => 'Next round damage +1' },
 };
-function dragonCardLabel(card) {
+function dragonCardLabel(card, state) {
   const info = DRAGON_CARD_INFO[card.type];
   if (!info) return { name: card.type, desc: '' };
-  return { name: info.name, desc: typeof info.desc === 'function' ? info.desc(card) : info.desc };
+  const pattern = getDragonCardPreview(card, state);
+  const location = card.rowIndex != null ? `Row ${card.rowIndex}` : card.colIndex != null ? `Column ${card.colIndex}` : info.name;
+  return { name: info.name, desc: pattern?.cells.length
+    ? `${location}: ${pattern.damage} damage/hit` : (typeof info.desc === 'function' ? info.desc(card) : info.desc) };
 }
 
 // Track previous state for HP-change detection.
@@ -48,9 +53,20 @@ let prevState = null;
 let lastRenderedActionEventId = null;
 
 export function render(state, ui) {
+  ui ??= {};
+  const active = document.activeElement;
+  const focusKey = active?.dataset?.cardId ? `[data-card-id="${active.dataset.cardId}"]`
+    : active?.classList?.contains('cell') ? `.cell[data-r="${active.dataset.r}"][data-c="${active.dataset.c}"]`
+      : active?.id ? `#${active.id}` : null;
+  ui.actionPreview = null;
+  ui.previewError = null;
+  if (ui.previewAction && state.turnOrder[state.currentTurnIndex] === ui.previewAction.playerId) {
+    try { ui.actionPreview = previewPlayerAction(state, ui.previewAction); }
+    catch (error) { ui.previewError = error.message; }
+  }
   const dmgEvents = prevState ? computeDamageEvents(state, prevState) : [];
   const phaseChanged = prevState && prevState.dragon
-    && state.dragon && prevState.dragon.phase !== state.dragon.phase
+    && state.dragon && prevState.matchIndex === state.matchIndex && prevState.dragon.phase < state.dragon.phase
     ? state.dragon.phase : null;
 
   // Apply dragon-type class to #app so CSS can theme the board and overlays.
@@ -68,6 +84,7 @@ export function render(state, ui) {
   renderMissionPanel(state);
   renderPlayerPanel(state, ui);
   renderLog(state);
+  if (focusKey) document.querySelector(focusKey)?.focus({ preventScroll: true });
 
   // Apply damage flash + floating numbers after DOM rebuild.
   requestAnimationFrame(() => {
@@ -261,7 +278,7 @@ function renderHud(state) {
     : '';
   hud.innerHTML = `
     <div class="hud-title">Dragon Tactics</div>
-    <div class="hud-meta">Match ${state.matchIndex + 1} / 3 - Kills ${state.dragonKills ?? 0}/${state.targetDragonKills ?? 3} - Round ${state.round} - Phase ${state.dragon?.phase ?? '-'}</div>
+    <div class="hud-meta">Match ${state.matchIndex + 1} - Kills ${state.dragonKills ?? 0}/${state.targetDragonKills ?? 3} - Round ${state.round} - Phase ${state.dragon?.phase ?? '-'}</div>
     ${turnBanner}
     <div class="turn-order">
       ${(state.turnOrder ?? []).map((id, i) =>
@@ -276,8 +293,8 @@ function renderBoard(state, ui) {
   // firstOrder is the 1-based index of the earliest revealed dragon card that
   // hits the cell, so the player can see which attack arrives first.
   const threatCells = new Map();
-  (state.dragon.revealed ?? []).forEach((card, idx) => {
-    const pv = getDragonCardPreview(card);
+  getActivatingCards(state).forEach((card, idx) => {
+    const pv = getDragonCardPreview(card, state);
     if (!pv) return;
     for (const cell of pv.cells) {
       const key = `${cell.r},${cell.c}`;
@@ -326,7 +343,13 @@ function renderBoard(state, ui) {
       }
       cell.innerHTML = body;
       if (state.dragon.markedCells.some((m) => m.r === r && m.c === c)) cell.classList.add('mark');
-      if (ui?.validTargets?.some((t) => t.r === r && t.c === c)) cell.classList.add(ui.validTargetClass);
+      if (ui?.validTargets?.some((t) => t.r === r && t.c === c)) {
+        cell.classList.add(ui.validTargetClass);
+        cell.tabIndex = 0;
+        cell.setAttribute('role', 'button');
+        cell.setAttribute('aria-label', `Row ${r}, column ${c}`);
+      }
+      if (ui?.previewAction?.target?.r === r && ui.previewAction.target.c === c) cell.classList.add('preview-target');
       board.appendChild(cell);
     }
   }
@@ -337,6 +360,10 @@ function renderDragonStrip(state, ui) {
   if (!el) return;
   const d = state.dragon;
   if (!d) { el.innerHTML = ''; return; }
+  el.tabIndex = ui?.canAttackDragon ? 0 : -1;
+  el.setAttribute('role', 'button');
+  el.setAttribute('aria-label', 'Attack dragon');
+  el.setAttribute('aria-disabled', String(!ui?.canAttackDragon));
   el.classList.toggle('attackable', !!ui?.canAttackDragon);
   el.dataset.dragonType = d.type ?? 'fire';
   const pips = [1, 2, 3].map((p) =>
@@ -406,10 +433,10 @@ function renderImpactMetrics(kind, damage, riskCount, delta = null) {
   </div>`;
 }
 
-function renderActivationPreview(state) {
+function renderActivationPreview(state, ui) {
   const preview = getDragonActivationPreview(state);
   if (!preview || preview.cards.length === 0) {
-    return '<div class="dragon-impact-panel muted">Preview: no dragon card queued.</div>';
+    return `<div class="dragon-impact-panel muted">Preview: no dragon card queued.${renderChoicePreview(ui)}</div>`;
   }
   const players = preview.affectedPlayers.length > 0
     ? preview.affectedPlayers.map((p) => {
@@ -421,6 +448,18 @@ function renderActivationPreview(state) {
     <div class="impact-head"><span>Preview</span><strong>Expected -${preview.totalExpectedDamage}</strong></div>
     ${renderImpactMetrics('forecast', preview.totalExpectedDamage, preview.affectedPlayers.length)}
     <div class="impact-list">${players}</div>
+    ${renderChoicePreview(ui)}
+  </div>`;
+}
+
+function renderChoicePreview(ui) {
+  if (ui?.previewError) return `<div class="choice-preview invalid" role="status">${ui.previewError}</div>`;
+  const p = ui?.actionPreview;
+  if (!p) return '';
+  return `<div class="choice-preview" role="status" aria-live="polite">
+    <strong title="Current positions, before ally actions">Choice: ${p.before.totalExpectedDamage} → ${p.after.totalExpectedDamage} damage</strong>
+    <span>Dragon HP -${p.dragonDamage} · Hand ${p.handCount}</span>
+    ${p.counterReady ? '<span class="ready-badge">Prepared: next attack +1</span>' : ''}
   </div>`;
 }
 
@@ -434,26 +473,40 @@ function renderActivationSummary(state) {
     <div class="impact-head"><span>Last result</span><strong>Actual -${summary.totalDamageDealt}</strong></div>
     ${renderImpactMetrics('actual', summary.totalDamageDealt, summary.affectedPlayers.length, summary.damageDelta)}
     <div class="impact-list">${players}</div>
+    <div class="impact-list"><span>Round start ${summary.baselineDamage ?? summary.forecastDamage} → Actual ${summary.totalDamageDealt}</span></div>
+    <div class="impact-list">${(summary.responses ?? []).filter((r) => r.avoidedDamage !== 0).map((r) =>
+      `<span class="impact-chip ${r.avoidedDamage > 0 ? 'safe' : ''}" title="Expected damage change at the time of this action">${r.isAI ? r.actorName : 'You'} ${r.kind}: ${r.beforeDamage} → ${r.afterDamage}</span>`).join('')}</div>
   </div>`;
 }function renderDragonPanel(state, ui) {
   const el = document.getElementById('dragon-panel');
   const d = state.dragon;
   if (!d) { el.innerHTML = ''; return; }
+  const activatingCount = getActivatingCards(state).length;
+  const remaining = state.turnOrder.slice(state.currentTurnIndex).filter((id) => id !== 'dragon'
+    && !state.players.find((p) => p.id === id)?.isEliminated).length;
+  const nextRound = d.lastActivationRound === state.round;
+  let intents = [];
+  try { intents = getAllyIntents(state, ui?.actionPreview ? ui.previewAction : null); } catch { /* Invalid candidate: keep current forecast. */ }
   el.innerHTML = `
     <div class="reveal-title">Dragon activation</div>
-    ${renderActivationPreview(state)}
+    <div class="activation-timing">${nextRound ? 'Next round' : `${remaining} party actions before activation · ${activatingCount} attacks`}</div>
+    ${renderActivationPreview(state, ui)}
     <div class="revealed-cards">
       ${d.revealed.length > 0
         ? d.revealed.map((c, idx) => {
-            const info = dragonCardLabel(c);
-            return `<div class="revealed-card order-${idx + 1}" title="${info.desc}">
-              <span class="rc-num">#${idx + 1}</span>
+            const info = dragonCardLabel(c, state);
+            return `<div class="revealed-card order-${idx + 1} ${idx >= activatingCount ? 'future-threat' : ''}" title="${info.desc}">
+              <span class="rc-num">${idx < activatingCount ? `#${idx + 1}` : 'Next'}</span>
               <div class="rc-name">${info.name}</div>
               <div class="rc-desc">${info.desc}</div>
             </div>`;
           }).join('')
         : '<span class="muted">(readying)</span>'}
     </div>
+    ${intents.length ? `<details class="ally-intents"><summary title="Projected from current choice; plans can change">Ally plans (${intents.length})</summary>${intents.map((i) => {
+      const target = i.target?.r != null ? ` → ${i.target.r},${i.target.c}` : i.target?.type === 'dragon' ? ' → Dragon' : i.target?.id ? ` → ${i.target.id}` : '';
+      return `<div>${i.name}: ${i.kind}${target}</div>`;
+    }).join('')}</details>` : ''}
     ${renderActivationSummary(state)}
   `;
 }
@@ -489,13 +542,13 @@ function renderPlayerPanel(state, ui) {
         </div>
       </div>
       <div class="hp-pips" title="HP ${human.hp}/${human.maxHp}">${hpPips}</div>
+      ${human.statusEffects?.counterReady ? '<span class="ready-badge" title="Consumed by the next attack card">Prepared +1</span>' : ''}
       ${isYour
         ? '<div class="turn-mark">Your turn <span class="one-action-hint">(one action ends turn)</span></div>'
         : '<div class="turn-mark waiting">Waiting...</div>'}
     </div>
     <div class="hand-wrap ${cardSelected ? 'choice-active' : ''}">
       <div class="hand-title">Hand <span class="hand-count">${human.hand.length}/5</span></div>
-      <div class="hand-help">${cardSelected ? 'Pick a target to play the selected card.' : 'Select one card to use it.'}</div>
       <div class="hand">
         ${human.hand.length > 0
           ? human.hand.map((c) => renderCard(c, ui?.selectedCardId === c.id)).join('')
@@ -504,7 +557,7 @@ function renderPlayerPanel(state, ui) {
     </div>
     <div class="turn-choice-panel ${cardSelected ? 'card-mode' : ''}">
       <div class="choice-panel-title">Card use or draw</div>
-      <div class="choice-panel-hint">${cardSelected ? 'Draw choices are locked while a card is selected.' : 'Choose exactly one action this turn.'}</div>
+      ${cardSelected ? `<div class="card-confirm-row"><button id="btn-confirm-card" ${!ui.actionPreview || notYourTurn ? 'disabled' : ''}>Use card</button><button id="btn-cancel-card" aria-label="Cancel selection" title="Cancel selection">×</button></div>` : ''}
       <div class="action-buttons">
         <button id="btn-draw-two" ${drawDisabled ? 'disabled' : ''} title="${drawTip}">Draw +2</button>
         <button id="btn-redraw" ${redrawDisabled ? 'disabled' : ''} title="${redrawTip}">Redraw hand</button>
@@ -525,8 +578,10 @@ function renderCard(card, selected) {
     name = def.name; meta = def.meta(card); glyph = def.glyph;
   }
   const cardKindClass = cardAssetClass(card);
+  const upgradeText = { stride: 'Long stride', rescue: 'Protect swapped ally', guard: 'Reduce next hit by 2', share: 'Protect self + adjacent ally' }[card.upgrade];
+  if (upgradeText) { name += '+'; meta += ` · ${upgradeText}`; }
   return `<div class="card card-${cardKindClass} ${isTreasure ? 'treasure' : ''} ${selected ? 'selected' : ''}"
-               data-card-id="${card.id}">
+               data-card-id="${card.id}" role="button" tabindex="0" aria-pressed="${selected}" title="${name}: ${meta}">
     <div class="card-glyph"><span class="skill-icon ${cardKindClass}"></span><span class="glyph-fallback">${glyph}</span></div>
     <div class="card-name">${name}</div>
     <div class="card-meta">${meta}</div>

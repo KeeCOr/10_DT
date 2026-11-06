@@ -8,6 +8,7 @@ import { decideAllyAction } from './ally-ai.js';
 import { scoreMatch } from './missions.js';
 import { render, showCardPlayOverlay } from './render.js';
 import { createInputController } from './input.js';
+import { showCardUpgrade } from './upgrades.js';
 import {
   initAudio, toggleMute, isMuted,
   sfxAttack, sfxHeal, sfxDragonAttack, sfxCardDraw, sfxCardPlay,
@@ -35,7 +36,7 @@ function showStartScreen() {
           <div class="rule-item">⚔️ 상단 행에서 용을 공격하세요</div>
           <div class="rule-item">🃏 카드를 사용하여 이동 · 공격 · 방어</div>
           <div class="rule-item">🎯 숨겨진 미션을 완수하여 점수 획득</div>
-          <div class="rule-item">🏆 3매치 총점으로 최종 승자 결정</div>
+          <div class="rule-item">🏆 용 처치 목표 달성 후 총점으로 최종 승자 결정</div>
         </div>
         <div class="start-player-select">
           <label class="start-label">파티 인원</label>
@@ -123,11 +124,11 @@ function showOnboarding() {
         icon: '🃏',
         title: '카드 드래프트',
         body: `
-          <p>매 라운드 시작 시 공용 덱에서 카드 3장을 받습니다.</p>
+          <p>매치 시작 시 공용 덱에서 카드 3장을 받습니다.</p>
           <div class="ob-card-list">
             <div class="ob-card-item"><span class="ob-ci-icon">🚶</span><div><strong>이동 (Move)</strong> — 보드 위에서 칸을 이동합니다. Range 수치만큼 이동 가능합니다.</div></div>
             <div class="ob-card-item"><span class="ob-ci-icon">⚔️</span><div><strong>공격 (Attack)</strong> — 인접한 적 또는 상단 행에서 드래곤을 공격합니다.</div></div>
-            <div class="ob-card-item"><span class="ob-ci-icon">🛡️</span><div><strong>방어 (Hide)</strong> — 이번 턴 피해를 무효화합니다.</div></div>
+            <div class="ob-card-item"><span class="ob-ci-icon">🛡️</span><div><strong>방어 (Hide)</strong> — 이번 라운드 다음 피격 피해를 1 줄입니다.</div></div>
             <div class="ob-card-item"><span class="ob-ci-icon">💚</span><div><strong>회복 (Heal)</strong> — HP를 1 회복합니다.</div></div>
             <div class="ob-card-item"><span class="ob-ci-icon">📯</span><div><strong>도발 (Taunt)</strong> — 드래곤의 공격 목표를 자신에게 집중시킵니다.</div></div>
             <div class="ob-card-item"><span class="ob-ci-icon">💎</span><div><strong>보물 (Treasure)</strong> — 미션 보너스 점수 획득에 필요한 아이템입니다.</div></div>
@@ -147,7 +148,7 @@ function showOnboarding() {
             </div>
             <div class="ob-rule-box">
               <div class="ob-rb-title">🔴 드래곤 반격</div>
-              <div class="ob-rb-desc">드래곤 카드에 표시된 행/열 패턴으로 예고 공격을 합니다. 위협 표시된 칸을 피하거나 Hide 카드로 막으세요.</div>
+              <div class="ob-rb-desc">모든 생존 플레이어가 한 번 행동한 뒤, 공개된 행/열 공격이 발동합니다. 위협 표시된 칸을 피하거나 Hide 카드로 피해를 줄이세요.</div>
             </div>
             <div class="ob-rule-box">
               <div class="ob-rb-title">🔥 페이즈 변환</div>
@@ -155,7 +156,7 @@ function showOnboarding() {
             </div>
             <div class="ob-rule-box">
               <div class="ob-rb-title">🏆 점수 획득</div>
-              <div class="ob-rb-desc">드래곤에 입힌 피해 + 완수한 미션 수로 점수를 계산합니다. 3매치 합산으로 최종 순위를 결정합니다.</div>
+              <div class="ob-rb-desc">완수한 미션 점수와 생존·최종 타격 보너스를 합산합니다. 투표한 용 처치 목표 달성 후 총점으로 최종 순위를 결정합니다.</div>
             </div>
           </div>
         `,
@@ -293,7 +294,7 @@ function showMissionReveal(state) {
         </div>
         <div class="mission-reveal-win">
           <strong>승리조건</strong>
-          <span>3매치 동안 미션 점수, 생존 점수, 용 처치 보너스를 합산해 최종 승자를 정합니다.</span>
+          <span>용 ${state.targetDragonKills}마리 처치까지 미션 점수, 생존 점수, 용 처치 보너스를 합산해 최종 승자를 정합니다.</span>
         </div>
         <button id="mission-reveal-continue">전투 시작</button>
       </div>
@@ -334,14 +335,14 @@ function showMatchResult(state, scores, matchIndex, reason) {
 
     overlay.innerHTML = `
       <div class="match-result-content">
-        <h2 class="mr-title">매치 ${matchIndex + 1}/3 종료</h2>
+        <h2 class="mr-title">매치 ${matchIndex + 1} 종료 · 용 ${state.dragonKills}/${state.targetDragonKills}</h2>
         <div class="mr-reason">${reasonText}</div>
         <table class="mr-table">
           <thead><tr><th></th><th>플레이어</th><th>종족</th><th>점수</th><th>내역</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
         <button class="mr-next-btn" id="mr-next">
-          ${matchIndex < 2 ? '▶ 다음 매치' : '🏆 최종 결과 보기'}
+          ${state.dragonKills < state.targetDragonKills ? '▶ 다음 매치' : '🏆 최종 결과 보기'}
         </button>
       </div>
     `;
@@ -385,9 +386,7 @@ function showGameEnd(state) {
     return `<tr class="${isYou ? 'is-you' : ''}">
       <td class="rank">${medal}</td>
       <td>${glyph} ${isYou ? '당신' : p?.name ?? id}</td>
-      <td>${matchScores[0]}</td>
-      <td>${matchScores[1]}</td>
-      <td>${matchScores[2]}</td>
+      ${matchScores.map((score) => `<td>${score}</td>`).join('')}
       <td class="total-score">${total}</td>
     </tr>`;
   }).join('');
@@ -398,7 +397,7 @@ function showGameEnd(state) {
       <h1 class="ge-title">${isWinner ? '승리!' : `${humanRank}위`}</h1>
       <p class="ge-sub">${isWinner ? '당신이 최고의 전술가입니다!' : '다음엔 더 잘할 수 있을 거예요!'}</p>
       <table class="ge-table">
-        <thead><tr><th></th><th>플레이어</th><th>M1</th><th>M2</th><th>M3</th><th>합계</th></tr></thead>
+        <thead><tr><th></th><th>플레이어</th>${state.matchScores.map((_, i) => `<th>M${i + 1}</th>`).join('')}<th>합계</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
       <button class="ge-restart-btn" id="ge-restart">🔄 다시 플레이</button>
@@ -465,9 +464,15 @@ async function main() {
     return !!actor && !actor.isAI && !actor.isEliminated;
   }
 
+  let activeTransition = null;
+  let renderedState = null;
   function smoothRender() {
+    if (renderedState === state) { render(state, input.ui); return; }
+    renderedState = state;
     if (document.startViewTransition) {
-      document.startViewTransition(() => { render(state, input.ui); });
+      activeTransition?.skipTransition();
+      activeTransition = document.startViewTransition(() => { render(state, input.ui); });
+      activeTransition.ready.catch(() => {});
     } else {
       render(state, input.ui);
     }
@@ -536,7 +541,7 @@ async function main() {
     state = applyTurnStartPassives(state, actorId);
     if (actor.isAI) {
       try {
-        const action = decideAllyAction(state, actorId);
+        const action = { ...decideAllyAction(state, actorId), playerId: actorId };
         const prev = state;
         state = executePlayerAction(state, action);
         detectActionSound(prev, state, action.type);
@@ -564,6 +569,8 @@ async function main() {
     await showMatchResult(state, scores, state.matchIndex, reason);
 
     if (state.dragonKills >= state.targetDragonKills) return showGameEnd(state);
+    input.clearSelection();
+    if (reason === 'dragon-dead') state = await showCardUpgrade(state);
     state = { ...state, matchIndex: state.matchIndex + 1 };
     state = startMatch(state);
     state = rollTurnOrder(state);

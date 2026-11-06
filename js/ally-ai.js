@@ -1,6 +1,6 @@
 import { createRng } from './rng.js';
 import { attackRangeBonus } from './races.js';
-import { getDragonCardPreview } from './dragon.js';
+import { getDragonCardPreview, getActivatingCards } from './dragon.js';
 
 const manhattan = (a,b) => Math.abs(a.r-b.r)+Math.abs(a.c-b.c);
 
@@ -34,10 +34,9 @@ function bestAdvanceTarget(state, player, moveCard) {
   const targets = legalMoveTargets(state, player, moveCard);
   if (targets.length === 0) return null;
 
-  const nextCard = state.dragon.revealed?.[0];
   const threatSet = new Set();
-  if (nextCard) {
-    const pv = getDragonCardPreview(nextCard);
+  for (const nextCard of getActivatingCards(state)) {
+    const pv = getDragonCardPreview(nextCard, state);
     for (const cell of pv?.cells ?? []) threatSet.add(`${cell.r},${cell.c}`);
   }
   const dropSet = new Set((state.dragon.drops ?? []).map((d) => `${d.r},${d.c}`));
