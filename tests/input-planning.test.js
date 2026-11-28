@@ -53,3 +53,27 @@ test('input: ignores confirmation of invalid preview and nonhuman turns', (t) =>
   listeners.click(event(['[data-card-id]'], { cardId: 'm' }));
   assert.equal(input.ui.selectedCardId, 'h');
 });
+
+test('input: dragon board tile uses card range for targeting and a dragon action for hover', (t) => {
+  const { input, actions, state, listeners, event } = setup(t);
+  state.dragon = { position: { r: 1, c: 0 } };
+  state.board[1][0] = 'dragon';
+  state.players[0].hand.push({ id: 'a', type: 'attack', range: 1 });
+  listeners.click(event(['[data-card-id]'], { cardId: 'a' }));
+  assert.equal(input.ui.canAttackDragon, true);
+  assert.ok(input.ui.validTargets.some((p) => p.r === 1 && p.c === 0));
+  listeners.pointerover(event(['.cell'], { r: '1', c: '0' }));
+  assert.deepEqual(input.ui.previewAction.target, { type: 'dragon' });
+  assert.equal(actions.length, 0);
+  listeners.click(event(['#btn-confirm-card']));
+  assert.equal(actions.length, 1);
+  assert.deepEqual(actions[0].target, { type: 'dragon' });
+});
+
+test('input: move targets never include the dragon cell', (t) => {
+  const { input, state, listeners, event } = setup(t);
+  state.dragon = { position: { r: 1, c: 0 } };
+  state.board[1][0] = 'dragon';
+  listeners.click(event(['[data-card-id]'], { cardId: 'm' }));
+  assert.ok(!input.ui.validTargets.some((p) => p.r === 1 && p.c === 0));
+});

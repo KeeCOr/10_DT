@@ -2,17 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decideAllyAction } from '../js/ally-ai.js';
 
-// Dragon is off-grid. Players in row 0 can attack dragon.
+// Dragon occupies a board cell and can be attacked within card range.
 const base = () => ({
   seed: 1, round: 1, matchIndex: 0, currentTurnIndex: 0,
   board: [
     [null, 'P0', null, null, null],
-    [null, null, null, null, null],
+    [null, 'dragon', null, null, null],
     [null, null, null, null, null],
   ],
   dragon: { hp: 12, maxHp: 12, phase: 1, deck: [], discard: [],
     revealed: [{ type: 'row-attack', rowIndex: 0, id: 'd1', phaseGate: 1 }],
-    position: null, markedCells: [], reachedPhase3: false, drops: [] },
+    position: { r: 1, c: 1 }, markedCells: [], reachedPhase3: false, drops: [] },
   players: [{
     id: 'P0', race: 'human', hp: 1, maxHp: 5,
     hand: [
@@ -37,7 +37,7 @@ test('ally-ai: finishes dragon when in range and dragon HP low', () => {
   const s = base();
   s.players[0].hp = 5;
   s.dragon.hp = 1;
-  // Player is in row 0, so can attack dragon
+  // Player is adjacent to the dragon.
   const action = decideAllyAction(s, 'P0');
   assert.equal(action.type, 'playCard');
   assert.equal(action.cardId, 'a1');

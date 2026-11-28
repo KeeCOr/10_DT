@@ -1,6 +1,5 @@
 // Dragon card definitions and effect resolvers.
-// Dragon is OFF the board grid - all attacks are pattern-based (rows,
-// columns, parity) so players can read the telegraphed card and react.
+// The dragon roams the board after resolving its announced row/column volley.
 
 const inBounds = (r, c) => r >= 0 && r < 3 && c >= 0 && c < 5;
 

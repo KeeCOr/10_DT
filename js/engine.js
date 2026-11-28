@@ -3,6 +3,8 @@ import { attackRangeBonus, attackDamageBonus, extraDrawChance } from './races.js
 import { drawFromDeck } from './cards.js';
 import { assignMissions } from './missions.js';
 import { resolveDragonCard, resolveRandomizedReveal, getDragonActivationPreview } from './dragon.js';
+import { canAttackDragonFrom, boardDistance, planDragonMove, moveDragon, getDragonMovementPreview } from './dragon-movement.js';
+export { canAttackDragonFrom } from './dragon-movement.js';
 
 function roundRng(state) {
   // Distinct RNG per (seed, match, round) - keeps inter-round rolls independent.
@@ -12,12 +14,6 @@ function roundRng(state) {
 const inBounds = (r, c) => r >= 0 && r < 3 && c >= 0 && c < 5;
 const manhattan = (a, b) => Math.abs(a.r - b.r) + Math.abs(a.c - b.c);
 const isOrthogonal = (from, to) => from.r === to.r || from.c === to.c;
-
-/** Attack zone: only cells in row 0 can reach the off-grid dragon. */
-export const ATTACK_ROW = 0;
-export function canAttackDragonFrom(position) {
-  return position && position.r === ATTACK_ROW;
-}
 
 function applyDamageToDragon(dragon, amount) {
   let remaining = amount;
@@ -142,8 +138,6 @@ function applyMoveCard(state, player, card, target) {
   if (manhattan(player.position, target) > card.range) throw new Error('invalid move: beyond range');
   if (manhattan(player.position, target) === 0) throw new Error('invalid move: same cell');
   const occupant = state.board[target.r][target.c];
-  // Dragon is off-grid, so any cell occupied by 'dragon' should not happen;
-  // treat it defensively as an invalid target.
   if (occupant === 'dragon') throw new Error('invalid move: dragon cell');
   const { card: consumed, hand } = removeCardFromHand(player, card.id);
 
@@ -187,11 +181,9 @@ function applyMoveCard(state, player, card, target) {
 function applyAttackCard(state, player, card, target) {
   const range = card.range + attackRangeBonus(player.race);
   const damage = 1 + attackDamageBonus(player.race) + (player.statusEffects?.counterReady ? 1 : 0);
-  // Dragon is off-grid: attackers must stand in the attack zone (row 0)
-  // to reach it. Range does not matter against the dragon itself.
   if (target.type === 'dragon') {
-    if (!canAttackDragonFrom(player.position)) {
-      throw new Error('Attack position invalid: only row 0 can attack the dragon');
+    if (!canAttackDragonFrom(player.position, state.dragon.position, range)) {
+      throw new Error('Dragon attack out of range');
     }
   } else if (target.type === 'player') {
     const t = findPlayer(state, target.id);
@@ -227,7 +219,7 @@ function applyAttackCard(state, player, card, target) {
       attacker.missionProgress.phase1DragonDamage = (attacker.missionProgress.phase1DragonDamage ?? 0) + dealt;
     }
     if (newDragon.hp === 0) attacker.missionProgress.killedDragon = true;
-    eventTarget = { type: 'dragon' };
+    eventTarget = { type: 'dragon', ...state.dragon.position };
   } else {
     const idx = newPlayers.findIndex((p) => p.id === target.id);
     const victim = { ...newPlayers[idx] };
@@ -374,9 +366,9 @@ function applyTauntCard(state, player, card) {
  * guaranteed as one of their cards.
  */
 function isClosestAlivePlayerToDragon(state, player) {
-  // Dragon is off-grid above row 0, so proximity == row number (lower = closer).
   const alive = state.players.filter((p) => !p.isEliminated);
-  return alive.every((p) => p.position.r >= player.position.r);
+  return !!state.dragon.position && alive.every((p) => boardDistance(p.position, state.dragon.position)
+    >= boardDistance(player.position, state.dragon.position));
 }
 
 function pullSwordIfEligible(deck, discard, player, state) {
@@ -714,6 +706,7 @@ export function previewPlayerAction(state, action) {
   const next = executePlayerAction(structuredClone(state), action);
   const actor = findPlayer(next, action.playerId);
   return { before, after: getDragonActivationPreview(next),
+    dragonMovement: getDragonMovementPreview(next),
     dragonDamage: state.dragon.hp - next.dragon.hp,
     counterReady: !!actor.statusEffects?.counterReady,
     players: next.players.map((p) => ({ id: p.id, hp: p.hp, position: p.position })),
@@ -748,6 +741,7 @@ export function rollTurnOrder(state) {
   const next = {
     ...announced,
     dragon: { ...announced.dragon,
+      nextPosition: planDragonMove(announced),
       activationCount: announced.dragon.phase + (announced.dragon.type === 'storm' ? 1 : 0),
       responses: [], responseBaseline: null },
     turnOrder: [...candidates.map((x) => x.id), 'dragon'],
@@ -931,8 +925,10 @@ function buildDragonActivationSummary(before, after, resolvedCards, forecast = n
   };
 }
 export function executeDragonTurn(state, aiDecisionFn) {
+  if (state.dragon.hp <= 0) return state;
   const actions = state.dragon.activationCount ?? (state.dragon.phase + (state.dragon.type === 'storm' ? 1 : 0));
   const before = state;
+  const movement = getDragonMovementPreview(state);
   const forecast = getDragonActivationPreview(state);
   let s = state;
   let resolvedCount = 0;
@@ -947,6 +943,7 @@ export function executeDragonTurn(state, aiDecisionFn) {
     resolvedCount += 1;
     s = maybeTransitionPhase(s);
   }
+  s = moveDragon(s, movement);
   s = refillRevealed(s);
   return {
     ...s,

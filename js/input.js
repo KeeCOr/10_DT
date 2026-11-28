@@ -1,3 +1,5 @@
+import { canAttackDragonFrom } from './dragon-movement.js';
+
 export function createInputController({ getState, setState, render, onAction }) {
   const ui = { selectedCardId: null, validTargets: [], validTargetClass: 'move-target', previewAction: null };
 
@@ -30,7 +32,7 @@ export function createInputController({ getState, setState, render, onAction }) 
       for (let r = 0; r < 3; r++) for (let c = 0; c < 5; c++) {
         if (r !== p.position.r && c !== p.position.c) continue; // orthogonal only
         const d = Math.abs(p.position.r - r) + Math.abs(p.position.c - c);
-        if (d >= 1 && d <= card.range) targets.push({ r, c });
+        if (d >= 1 && d <= card.range && s.board[r][c] !== 'dragon') targets.push({ r, c });
       }
       ui.validTargetClass = 'move-target';
     } else if (card.type === 'attack') {
@@ -42,11 +44,10 @@ export function createInputController({ getState, setState, render, onAction }) 
           cells.push({ r: other.position.r, c: other.position.c });
         }
       }
+      ui.canAttackDragon = canAttackDragonFrom(p.position, s.dragon?.position, range);
+      if (ui.canAttackDragon) cells.push({ ...s.dragon.position });
       ui.validTargets = cells;
       ui.validTargetClass = 'attack-target';
-      // Dragon is off-grid: player must be in the attack zone (row 0)
-      // to strike. Click the dragon portrait to target it.
-      ui.canAttackDragon = p.position.r === 0;
       return;
     } else if (card.type === 'heal' || (card.type === 'hide' && card.upgrade === 'share')) {
       targets.push({ r: p.position.r, c: p.position.c });
@@ -59,7 +60,7 @@ export function createInputController({ getState, setState, render, onAction }) 
     } else if (card.type === 'treasure' && card.treasure === 'cloak') {
       for (let r = 0; r < 3; r++) for (let c = 0; c < 5; c++) {
         const d = Math.abs(p.position.r - r) + Math.abs(p.position.c - c);
-        if (d >= 1 && d <= 2) targets.push({ r, c });
+        if (d >= 1 && d <= 2 && s.board[r][c] !== 'dragon') targets.push({ r, c });
       }
       ui.validTargetClass = 'move-target';
     }
@@ -168,7 +169,7 @@ export function createInputController({ getState, setState, render, onAction }) 
       const r = Number(cell.dataset.r), c = Number(cell.dataset.c);
       if (!ui.validTargets.some((t) => t.r === r && t.c === c)) return;
       const occ = getState().board[r][c];
-      const target = card.type === 'attack' ? { type: 'player', id: occ }
+      const target = card.type === 'attack' ? (occ === 'dragon' ? { type: 'dragon' } : { type: 'player', id: occ })
         : (card.type === 'heal' || card.type === 'hide')
           ? (occ === human.id ? { type: 'self' } : { type: 'player', id: occ }) : { r, c };
       action = { type: 'playCard', playerId: human.id, cardId: card.id, target };

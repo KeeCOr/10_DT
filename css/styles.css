@@ -318,10 +318,9 @@ html, body {
   min-height: 0;
   padding: 0.45rem 0.65rem 0.55rem;
   background:
-    url('../public/assets/dragon-fullbody-atlas.png') center 12% / 500% 100% no-repeat,
     url('../public/assets/lava-board-texture.png') center / cover no-repeat,
     radial-gradient(ellipse at 50% 58%, rgba(255, 95, 28, 0.24), transparent 44%);
-  background-size: 500% 100%, cover, auto;
+  background-size: cover, auto;
   border: 1px solid rgba(124, 72, 34, 0.55);
   border-radius: 8px;
   box-shadow:
@@ -347,11 +346,7 @@ html, body {
   background: radial-gradient(ellipse at 50% 16%, transparent 0 34%, rgba(0, 0, 0, 0.44) 76%);
   pointer-events: none;
 }
-#app[data-dragon-type="fire"] #board-wrap { background-position: 0% 12%, center, center; }
-#app[data-dragon-type="ice"] #board-wrap { background-position: 25% 12%, center, center; }
-#app[data-dragon-type="venom"] #board-wrap { background-position: 50% 12%, center, center; }
-#app[data-dragon-type="storm"] #board-wrap { background-position: 75% 12%, center, center; }
-#app[data-dragon-type="gold"] #board-wrap { background-position: 100% 12%, center, center; }
+#board-wrap { background-position: center; }
 #board {
   position: relative;
   align-self: end;
@@ -360,9 +355,9 @@ html, body {
   grid-template-rows: repeat(3, 1fr);
   gap: 0.22rem;
   aspect-ratio: 5 / 3;
-  height: 44%;
+  height: 88%;
   width: auto;
-  max-width: min(76%, 42rem);
+  max-width: min(100%, 52rem);
   max-height: 100%;
   padding: 0.55rem;
   background:
@@ -447,20 +442,14 @@ html, body {
   border-color: #c04040;
 }
 
-/* Attack zone: row 0 is adjacent to the dragon (above the board). */
-.cell.attack-zone {
-  border-top: 2px solid rgba(255, 120, 60, 0.55);
-  box-shadow: inset 0 10px 14px -4px rgba(255, 80, 40, 0.18);
-}
-.cell.attack-zone::before {
-  content: '';
-  position: absolute;
-  top: -1px; left: 0; right: 0; height: 4px;
-  background: linear-gradient(to right,
-    transparent, rgba(255, 100, 40, 0.65), rgba(255, 160, 80, 0.55), rgba(255, 100, 40, 0.65), transparent);
-  filter: blur(1px);
-  pointer-events: none;
-}
+.cell.dragon-occupied { border-color: #a4eff1; background: #12313a; }
+.board-dragon-token { display: block; width: 75%; height: 75%; background: url('../assets/dragon-token.svg') center / contain no-repeat; }
+.board-dragon-label { position: absolute; top: 2px; left: 3px; color: #c8ffff; font-size: 0.55rem; font-weight: 800; pointer-events: none; }
+.cell.dragon-next-cell { outline: 2px dashed #93d9e8; outline-offset: -5px; }
+.cell.dragon-next-blocked { outline-color: #efbc66; }
+.dragon-next-marker { position: absolute; bottom: 3px; left: 3px; color: #93d9e8; background: #10262f; padding: 2px 3px; font-size: 0.55rem; line-height: 1; pointer-events: none; z-index: 3; }
+.dragon-next-blocked .dragon-next-marker { color: #efbc66; }
+.dragon-move-preview { color: #a4eff1; font-size: 0.78em; }
 
 /* Self cell: distinctive ring + label so the player can find themselves. */
 .cell.is-self {

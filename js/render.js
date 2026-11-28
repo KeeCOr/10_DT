@@ -2,6 +2,7 @@ import { renderLog } from './log.js';
 import { getDragonCardPreview, getDragonActivationPreview, getActivatingCards, DRAGON_LABEL } from './dragon.js';
 import { previewPlayerAction } from './engine.js';
 import { getAllyIntents } from './planning.js';
+import { boardDistance, getDragonMovementPreview } from './dragon-movement.js';
 
 const CARD_DEFS = {
   move:   { name: 'Move',   meta: (c) => `Range ${c.range}`, glyph: 'M' },
@@ -135,7 +136,7 @@ function pulseActionCells(ev) {
   if (ev.to) addPulse(cellAt(ev.to), 'action-to');
   if (ev.target?.r != null && ev.target?.c != null) addPulse(cellAt(ev.target), 'action-to');
   if (ev.target?.type === 'dragon') {
-    const strip = document.getElementById('dragon-strip');
+    const strip = document.querySelector('.dragon-occupied') ?? document.getElementById('dragon-strip');
     if (strip) addPulse(strip, 'action-to');
   }
 }
@@ -202,7 +203,7 @@ function computeDamageEvents(next, prev) {
 
 function applyDamageEffect(ev) {
   if (ev.kind === 'dragon') {
-    const strip = document.getElementById('dragon-strip');
+    const strip = document.querySelector('.dragon-occupied') ?? document.getElementById('dragon-strip');
     if (strip) {
       strip.classList.remove('shake');
       void strip.offsetWidth; // reflow to restart animation
@@ -305,16 +306,19 @@ function renderBoard(state, ui) {
     }
   });
   const drops = state.dragon.drops ?? [];
-  // Highlight row 0 as the attack zone.
+  const movement = ui?.actionPreview ? ui.actionPreview.dragonMovement : getDragonMovementPreview(state);
   for (let r = 0; r < 3; r++) {
     for (let c = 0; c < 5; c++) {
       const cell = document.createElement('div');
       cell.className = 'cell';
       cell.dataset.r = r; cell.dataset.c = c;
-      if (r === 0) cell.classList.add('attack-zone');
       const occ = state.board[r][c];
       let body = '';
-      if (occ && occ !== 'dragon') {
+      if (occ === 'dragon') {
+        cell.classList.add('dragon-occupied');
+        body = `<span class="board-dragon-token" style="view-transition-name: roaming-dragon" role="img" aria-label="Dragon"></span>
+          <span class="board-dragon-label">DRAGON</span><span class="cell-hp">${state.dragon.hp}</span>`;
+      } else if (occ) {
         const p = state.players.find((x) => x.id === occ);
         const glyph = RACE_INFO[p?.race]?.glyph ?? '?';
         const isSelf = p && !p.isAI;
@@ -326,6 +330,11 @@ function renderBoard(state, ui) {
         if (isSelf) body += `<span class="self-ring"></span><span class="self-label">YOU</span>`;
       }
       body += `<span class="cell-coords">${r},${c}</span>`;
+      if (movement && movement.planned.r === r && movement.planned.c === c && !movement.staying) {
+        cell.classList.add('dragon-next-cell');
+        if (movement.blocked) cell.classList.add('dragon-next-blocked');
+        body += `<span class="dragon-next-marker">${movement.blocked ? 'BLOCKED' : 'NEXT'}</span>`;
+      }
       const threat = threatCells.get(`${r},${c}`);
       if (threat) {
         const threatOrder = Math.min(threat.firstOrder, 3);
@@ -370,7 +379,9 @@ function renderDragonStrip(state, ui) {
     `<div class="phase-pip ${p <= d.phase ? 'active' : ''}"></div>`).join('');
   const hint = ui?.canAttackDragon
     ? 'You can attack the dragon now.'
-    : 'Move to row 0 to attack the dragon.';
+    : 'Attack range is measured from your cell to the dragon.';
+  const human = state.players.find((p) => !p.isAI);
+  const distance = boardDistance(human?.position, d.position);
   el.innerHTML = `
     <div class="dstrip-left phase-${d.phase}">
       <div class="dragon-medallion ${d.atlasClass ?? d.type ?? 'fire'}"></div>
@@ -388,7 +399,7 @@ function renderDragonStrip(state, ui) {
       </div>
       <div class="dstrip-phase" title="${hint}">
         ${pips}
-        <span>Attack from top row</span>
+        <span>Cell ${d.position?.r ?? '-'},${d.position?.c ?? '-'} · Distance ${Number.isFinite(distance) ? distance : '-'}</span>
       </div>
     </div>
   `;
@@ -474,6 +485,7 @@ function renderActivationSummary(state) {
     ${renderImpactMetrics('actual', summary.totalDamageDealt, summary.affectedPlayers.length, summary.damageDelta)}
     <div class="impact-list">${players}</div>
     <div class="impact-list"><span>Round start ${summary.baselineDamage ?? summary.forecastDamage} → Actual ${summary.totalDamageDealt}</span></div>
+    ${state.dragon.lastMove ? `<div class="impact-list">Dragon ${state.dragon.lastMove.blocked ? 'blocked at' : 'moved to'} ${state.dragon.lastMove.to.r},${state.dragon.lastMove.to.c}</div>` : ''}
     <div class="impact-list">${(summary.responses ?? []).filter((r) => r.avoidedDamage !== 0).map((r) =>
       `<span class="impact-chip ${r.avoidedDamage > 0 ? 'safe' : ''}" title="Expected damage change at the time of this action">${r.isAI ? r.actorName : 'You'} ${r.kind}: ${r.beforeDamage} → ${r.afterDamage}</span>`).join('')}</div>
   </div>`;
@@ -485,11 +497,13 @@ function renderActivationSummary(state) {
   const remaining = state.turnOrder.slice(state.currentTurnIndex).filter((id) => id !== 'dragon'
     && !state.players.find((p) => p.id === id)?.isEliminated).length;
   const nextRound = d.lastActivationRound === state.round;
+  const movement = ui?.actionPreview ? ui.actionPreview.dragonMovement : getDragonMovementPreview(state);
   let intents = [];
   try { intents = getAllyIntents(state, ui?.actionPreview ? ui.previewAction : null); } catch { /* Invalid candidate: keep current forecast. */ }
   el.innerHTML = `
     <div class="reveal-title">Dragon activation</div>
     <div class="activation-timing">${nextRound ? 'Next round' : `${remaining} party actions before activation · ${activatingCount} attacks`}</div>
+    ${movement ? `<div class="dragon-move-preview">After attacks: ${movement.blocked ? 'blocked; stays' : movement.staying ? 'stays' : 'move'} → ${movement.to.r},${movement.to.c}</div>` : ''}
     ${renderActivationPreview(state, ui)}
     <div class="revealed-cards">
       ${d.revealed.length > 0

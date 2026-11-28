@@ -2,17 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { executePlayerAction } from '../js/engine.js';
 
-// Dragon is off-grid. Players in row 0 can attack dragon.
+// Player and dragon positions determine the attack card's effective range.
 function baseState(playerRace = 'human') {
   return {
     seed: 1, matchIndex: 0, matchScores: [[], [], []], round: 1, phase: 'acting',
     board: [
       [null, 'P0', null, 'P1', null],
-      [null, null, null, null, null],
+      [null, 'dragon', null, null, null],
       [null, null, null, null, null],
     ],
     dragon: { hp: 12, maxHp: 12, phase: 1, deck: [], discard: [], revealed: [],
-      position: null, markedCells: [], drops: [] },
+      position: { r: 1, c: 1 }, markedCells: [], drops: [] },
     players: [
       { id: 'P0', race: playerRace, hp: 5, maxHp: 5, hand: [
         { id: 'a1', type: 'attack', range: 1 },
@@ -28,7 +28,7 @@ function baseState(playerRace = 'human') {
   };
 }
 
-test('combat: attack range-1 hits dragon from attack zone for 1', () => {
+test('combat: attack range-1 hits adjacent dragon for 1', () => {
   const s = baseState();
   const next = executePlayerAction(s, { type: 'playCard', playerId: 'P0', cardId: 'a1', target: { type: 'dragon' } });
   assert.equal(next.dragon.hp, 11);
@@ -44,6 +44,9 @@ test('combat: orc attack deals +1 damage', () => {
 
 test('combat: elf attack gains +1 range', () => {
   const s = baseState('elf');
+  s.board[0][1] = null;
+  s.board[0][0] = 'P0';
+  s.players[0].position = { r: 0, c: 0 };
   const next = executePlayerAction(s, { type: 'playCard', playerId: 'P0', cardId: 'a1', target: { type: 'dragon' } });
   assert.equal(next.dragon.hp, 11);
 });

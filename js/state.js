@@ -4,6 +4,7 @@ import { allRaceIds, baseMaxHp } from './races.js';
 import { assignMissions } from './missions.js';
 import { buildDragonCards, resolveRandomizedReveal } from './dragon.js';
 import { pickDragonType } from './dragons.js';
+import { planDragonMove } from './dragon-movement.js';
 
 const BOARD_ROWS = 3;
 const BOARD_COLS = 5;
@@ -20,9 +21,7 @@ const EDGE_CELLS = (() => {
   return cells;
 })();
 
-// Dragon sits off-grid above row 0, so all players start on the bottom row
-// at equal distance (2 moves) from the attack zone. This keeps the race
-// to row 0 symmetric instead of favoring whoever spawns nearest the top.
+// Party starts along the bottom edge; the roaming dragon starts in the center.
 const FIXED_POSITIONS = {
   3: [{ r: 2, c: 0 }, { r: 2, c: 2 }, { r: 2, c: 4 }],
   4: [{ r: 2, c: 0 }, { r: 2, c: 1 }, { r: 2, c: 3 }, { r: 2, c: 4 }],
@@ -80,8 +79,7 @@ export function startMatch(state) {
 
   const board = Array.from({ length: BOARD_ROWS }, () => Array(BOARD_COLS).fill(null));
   for (const p of players) board[p.position.r][p.position.c] = p.id;
-  // Dragon does NOT occupy any board cell. It is fixed off-grid (shown in
-  // the dragon panel only) and attacks via telegraphed row/column patterns.
+  board[DRAGON_START.r][DRAGON_START.c] = 'dragon';
 
   let commonDeck = rng.shuffle(buildPlayerDeck());
   let commonDiscard = [];
@@ -122,12 +120,12 @@ export function startMatch(state) {
     gimmick: dragonType.gimmick,
     shield: dragonType.id === 'gold' ? 2 : 0,
     deck: restDeck, discard: [], revealed: [resolveRandomizedReveal(firstReveal, rng)],
-    position: null, // off-grid
+    position: { ...DRAGON_START },
     markedCells: [],
     drops: [],
   };
 
-  return {
+  const next = {
     ...state,
     round: 1,
     phase: 'rolling',
@@ -140,6 +138,7 @@ export function startMatch(state) {
     currentTurnIndex: 0,
     log: [],
   };
+  return { ...next, dragon: { ...dragon, nextPosition: planDragonMove(next) } };
 }
 
 export const BOARD_SIZE = { rows: BOARD_ROWS, cols: BOARD_COLS };

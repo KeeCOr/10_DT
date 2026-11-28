@@ -1,6 +1,7 @@
 import { createRng } from './rng.js';
 import { attackRangeBonus } from './races.js';
 import { getDragonCardPreview, getActivatingCards } from './dragon.js';
+import { canAttackDragonFrom, boardDistance } from './dragon-movement.js';
 
 const manhattan = (a,b) => Math.abs(a.r-b.r)+Math.abs(a.c-b.c);
 
@@ -10,14 +11,14 @@ function legalMoveTargets(state, player, card) {
     if (r !== player.position.r && c !== player.position.c) continue; // orthogonal only
     const d = manhattan(player.position, { r, c });
     if (d === 0 || d > card.range) continue;
+    if (state.board[r][c] === 'dragon') continue;
     out.push({ r, c });
   }
   return out;
 }
 
-function canAttackDragon(_state, player, _card) {
-  // Only cells in row 0 (the attack zone) can reach the off-grid dragon.
-  return player.position?.r === 0;
+function canAttackDragon(state, player, card) {
+  return canAttackDragonFrom(player.position, state.dragon.position, card.range + attackRangeBonus(player.race));
 }
 
 function adjacentAllies(state, player) {
@@ -26,9 +27,7 @@ function adjacentAllies(state, player) {
 }
 
 /**
- * Picks the best move target favoring (in order): rows closer to the attack
- * zone (row 0), grabbing pending drops, avoiding the next dragon card's hit
- * cells, and not landing on top of another player.
+ * Approach the current dragon while avoiding the announced volley and collecting drops.
  */
 function bestAdvanceTarget(state, player, moveCard) {
   const targets = legalMoveTargets(state, player, moveCard);
@@ -42,7 +41,7 @@ function bestAdvanceTarget(state, player, moveCard) {
   const dropSet = new Set((state.dragon.drops ?? []).map((d) => `${d.r},${d.c}`));
 
   function score(t) {
-    let s = t.r * 10;                                    // lower row = closer to dragon
+    let s = (state.dragon.position ? boardDistance(t, state.dragon.position) : 0) * 10;
     if (threatSet.has(`${t.r},${t.c}`)) s += 25;         // avoid imminent threat
     if (dropSet.has(`${t.r},${t.c}`)) s -= 8;            // grab nearby drops
     const occ = state.board[t.r][t.c];
@@ -91,9 +90,9 @@ export function decideAllyAction(state, playerId) {
     }
   }
 
-  // Priority 4.5: holding an attack card but not in row 0 — advance toward it.
+  // Holding an attack but out of range: approach the roaming dragon.
   const moveCardForAdvance = hand.find((c) => c.type === 'move');
-  if (attackCards.length > 0 && player.position.r > 0 && moveCardForAdvance) {
+  if (attackCards.length > 0 && moveCardForAdvance) {
     const target = bestAdvanceTarget(state, player, moveCardForAdvance);
     if (target) return { type: 'playCard', cardId: moveCardForAdvance.id, target };
   }
@@ -108,8 +107,7 @@ export function decideAllyAction(state, playerId) {
   if (tome && hand.length <= 4) return { type: 'playCard', cardId: tome.id };
   if (hand.length <= 2) return { type: 'drawTwo' };
 
-  // Fallback movement: still pull toward row 0 / drops rather than the geometric center,
-  // because the off-grid dragon makes proximity to row 0 always strategic.
+  // Fallback movement keeps pursuing the dragon and nearby drops.
   if (moveCardForAdvance) {
     const target = bestAdvanceTarget(state, player, moveCardForAdvance);
     if (target) return { type: 'playCard', cardId: moveCardForAdvance.id, target };

@@ -31,7 +31,8 @@ test('state: startMatch assigns races, missions, initial hands, positions, drago
     assert.equal(p.hp, p.maxHp);
   }
   assert.equal(s.dragon.hp, 12);
-  assert.equal(s.dragon.position, null); // dragon is off-grid
+  assert.deepEqual(s.dragon.position, { r: 1, c: 2 });
+  assert.equal(s.board[1][2], 'dragon');
   assert.ok(s.dragon.deck.length >= 10);
   assert.equal(s.dragon.phase, 1);
   assert.equal(s.dragon.revealed.length, 1);

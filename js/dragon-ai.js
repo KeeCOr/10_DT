@@ -1,6 +1,5 @@
-// Dragon AI — trivial now that all dragon cards are fixed-pattern row/column
-// attacks with no targeting choice. Kept as a module so main.js can still
-// pass a decision function into executeDragonTurn.
+// Attack patterns are locked when revealed. The movement module separately
+// plans the dragon's step at round start so it is visible before player actions.
 export function decideDragonAction(_state, _card) {
   return {};
 }

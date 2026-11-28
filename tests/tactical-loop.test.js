@@ -11,7 +11,7 @@ function fixture() {
   ] }));
   s.turnOrder = ['P0', 'P1', 'P2', 'dragon'];
   s.currentTurnIndex = 0;
-  s.board = [['P0', null, null, null, null], [null, null, null, null, null],
+  s.board = [['P0', 'dragon', null, null, null], [null, null, null, null, null],
     [null, null, 'P1', null, 'P2']];
   s.players[0] = { ...s.players[0], position: { r: 0, c: 0 }, hand: [
     { id: 'move', type: 'move', range: 2 }, { id: 'attack', type: 'attack', range: 1 },
@@ -19,7 +19,7 @@ function fixture() {
   ] };
   s.players[1].position = { r: 2, c: 2 };
   s.players[2].position = { r: 2, c: 4 };
-  s.dragon = { ...s.dragon, type: 'ice', hp: 9, shield: 0, activationCount: 1,
+  s.dragon = { ...s.dragon, position: { r: 0, c: 1 }, nextPosition: null, type: 'ice', hp: 9, shield: 0, activationCount: 1,
     revealed: [{ id: 'row', type: 'row-attack', rowIndex: 0 }],
     deck: [{ id: 'next', type: 'col-attack', colIndex: 4 }], discard: [] };
   return s;
@@ -141,9 +141,9 @@ test('upgrade: guard hide reduces 2 damage; share hide also protects one adjacen
   for (const upgrade of ['guard', 'share']) {
     const s = fixture();
     s.players[0].hand[2].upgrade = upgrade;
-    s.players[1].position = { r: 0, c: 1 };
+    s.players[1].position = { r: 1, c: 0 };
     s.board[2][2] = null;
-    s.board[0][1] = 'P1';
+    s.board[1][0] = 'P1';
     const next = engine.executePlayerAction(s, { type: 'playCard', playerId: 'P0',
       cardId: 'hide', target: { type: 'player', id: 'P1' } });
     assert.equal(getDragonActivationPreview(next).affectedPlayers[0].expectedDamage, upgrade === 'guard' ? 0 : 1);

@@ -233,7 +233,7 @@ test('visual: dragon fullbody atlas sits behind boss status', () => {
   assert.match(gimmick, /text-overflow:\s*ellipsis\s*;/);
 });
 
-test('layout: raid scene makes dragon the central battlefield subject', () => {
+test('layout: enlarged board shows a roaming dragon instead of an off-board backdrop', () => {
   const app = ruleFor('#app');
   const boardWrap = ruleFor('#board-wrap');
   const boardWrapBefore = ruleFor('#board-wrap::before');
@@ -241,11 +241,11 @@ test('layout: raid scene makes dragon the central battlefield subject', () => {
   const dragonFullbody = ruleFor('.dragon-fullbody');
 
   assert.match(app, /grid-template-rows:\s*1\.95rem\s+4\.6rem\s+minmax\(0,\s*1fr\)\s+7\.35rem\s*;/);
-  assert.match(boardWrap, /background:\s*[^;]*url\(['"]?\.\.\/public\/assets\/dragon-fullbody-atlas\.png['"]?\)[^;]*;/);
-  assert.match(boardWrap, /background-size:\s*500%\s+100%,\s*cover,\s*auto\s*;/);
+  assert.doesNotMatch(boardWrap, /dragon-fullbody-atlas/);
+  assert.match(ruleFor('.board-dragon-token'), /dragon-token\.svg/);
   assert.match(boardWrapBefore, /content:\s*''\s*;/);
   assert.match(boardWrapBefore, /radial-gradient\(ellipse at 50% 72%, rgba\(255,\s*86,\s*24,\s*0\.32\)/);
-  assert.match(board, /height:\s*44%\s*;/);
+  assert.match(board, /height:\s*88%\s*;/);
   assert.match(board, /align-self:\s*end\s*;/);
   assert.match(dragonFullbody, /width:\s*16rem\s*;/);
 });

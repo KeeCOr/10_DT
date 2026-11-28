@@ -33,7 +33,7 @@ function showStartScreen() {
         <h1 class="start-title">Dragon Tactics</h1>
         <p class="start-sub">3x5 보드 위의 턴제 카드 전술 게임</p>
         <div class="start-rules">
-          <div class="rule-item">⚔️ 상단 행에서 용을 공격하세요</div>
+          <div class="rule-item">⚔️ 움직이는 용을 사거리 안에서 공격하세요</div>
           <div class="rule-item">🃏 카드를 사용하여 이동 · 공격 · 방어</div>
           <div class="rule-item">🎯 숨겨진 미션을 완수하여 점수 획득</div>
           <div class="rule-item">🏆 용 처치 목표 달성 후 총점으로 최종 승자 결정</div>
@@ -127,7 +127,7 @@ function showOnboarding() {
           <p>매치 시작 시 공용 덱에서 카드 3장을 받습니다.</p>
           <div class="ob-card-list">
             <div class="ob-card-item"><span class="ob-ci-icon">🚶</span><div><strong>이동 (Move)</strong> — 보드 위에서 칸을 이동합니다. Range 수치만큼 이동 가능합니다.</div></div>
-            <div class="ob-card-item"><span class="ob-ci-icon">⚔️</span><div><strong>공격 (Attack)</strong> — 인접한 적 또는 상단 행에서 드래곤을 공격합니다.</div></div>
+            <div class="ob-card-item"><span class="ob-ci-icon">⚔️</span><div><strong>공격 (Attack)</strong> — 카드 사거리 안의 적이나 드래곤을 공격합니다.</div></div>
             <div class="ob-card-item"><span class="ob-ci-icon">🛡️</span><div><strong>방어 (Hide)</strong> — 이번 라운드 다음 피격 피해를 1 줄입니다.</div></div>
             <div class="ob-card-item"><span class="ob-ci-icon">💚</span><div><strong>회복 (Heal)</strong> — HP를 1 회복합니다.</div></div>
             <div class="ob-card-item"><span class="ob-ci-icon">📯</span><div><strong>도발 (Taunt)</strong> — 드래곤의 공격 목표를 자신에게 집중시킵니다.</div></div>
@@ -144,11 +144,11 @@ function showOnboarding() {
           <div class="ob-rules-grid">
             <div class="ob-rule-box">
               <div class="ob-rb-title">⚔️ 드래곤 공격</div>
-              <div class="ob-rb-desc">상단 행(Row 0)에 위치할 때 Attack 카드로 드래곤을 공격할 수 있습니다. 엘프는 사거리 +1 보너스가 있습니다.</div>
+              <div class="ob-rb-desc">자신과 용 사이의 가로·세로 칸 수 합이 카드 사거리 이내이면 공격할 수 있습니다. 엘프는 사거리 +1 보너스가 있습니다.</div>
             </div>
             <div class="ob-rule-box">
               <div class="ob-rb-title">🔴 드래곤 반격</div>
-              <div class="ob-rb-desc">모든 생존 플레이어가 한 번 행동한 뒤, 공개된 행/열 공격이 발동합니다. 위협 표시된 칸을 피하거나 Hide 카드로 피해를 줄이세요.</div>
+              <div class="ob-rb-desc">모두 한 번 행동한 뒤 공개된 공격이 발동하고, 용이 NEXT 칸으로 1칸 이동합니다. 이동 목적지를 점유하면 용의 이동을 막을 수 있습니다.</div>
             </div>
             <div class="ob-rule-box">
               <div class="ob-rb-title">🔥 페이즈 변환</div>
